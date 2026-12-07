@@ -454,7 +454,8 @@ async def join_meeting(request: BotRequest, client_request: Request):
             )
         return JSONResponse(
             content={"message": message, "status": "error"},
-            status_code=400 if callers_llm_key else 503,
+            # Not 503: peer forwarding reads that as a draining pod.
+            status_code=400 if callers_llm_key else 502,
         )
 
     if request.speech_speed is not None:
