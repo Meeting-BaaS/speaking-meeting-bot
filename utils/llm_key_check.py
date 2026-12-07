@@ -23,7 +23,8 @@ _MODELS_REQUESTS = {
 async def llm_key_rejected(provider: str, key: str) -> bool:
     """True only on a 401 from the provider: an outage or a scoped key never blocks a bot."""
     request = _MODELS_REQUESTS.get(provider)
-    if not request:
+    key = key.strip()
+    if not request or not key:
         return False
     url, headers = request
     try:
@@ -31,5 +32,5 @@ async def llm_key_rejected(provider: str, key: str) -> bool:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(url, headers=headers(key)) as response:
                 return response.status == 401
-    except (aiohttp.ClientError, asyncio.TimeoutError):
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
         return False
