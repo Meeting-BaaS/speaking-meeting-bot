@@ -47,6 +47,7 @@ from utils.llm_config import (
     missing_llm_provider_credential,
     resolve_llm_provider,
 )
+from utils.llm_key_check import llm_key_rejected
 from utils.provider_usage_report import schedule_provider_usage_report
 from utils.usage_meter import key_sources, load_usage, save_usage, usage_dir
 from utils.mcp_client import split_mcp_runtime_headers
@@ -425,7 +426,6 @@ async def join_meeting(request: BotRequest, client_request: Request):
         resolved_llm_provider, credentials.get("llm_api_key")
     )
     if missing_key_env:
-        status_code = 400 if request.llm_provider else 503
         return JSONResponse(
             content={
                 "message": (
@@ -435,7 +435,27 @@ async def join_meeting(request: BotRequest, client_request: Request):
                 ),
                 "status": "error",
             },
-            status_code=status_code,
+            status_code=400,
+        )
+
+    # A key the provider refuses would leave the bot in the call unable to answer.
+    callers_llm_key = credentials.get("llm_api_key")
+    llm_key = callers_llm_key or os.getenv(PROVIDER_KEY_ENVS[resolved_llm_provider], "")
+    if await llm_key_rejected(resolved_llm_provider, llm_key):
+        if callers_llm_key:
+            message = (
+                f"{resolved_llm_provider} rejected the key in credentials.llm_api_key. "
+                "Check the key, and that llm_provider names the provider it belongs to."
+            )
+        else:
+            message = (
+                f"{resolved_llm_provider} rejected this server's key. "
+                "Pass your own in credentials.llm_api_key."
+            )
+        return JSONResponse(
+            content={"message": message, "status": "error"},
+            # Not 503: peer forwarding reads that as a draining pod.
+            status_code=400 if callers_llm_key else 502,
         )
 
     if request.speech_speed is not None:
