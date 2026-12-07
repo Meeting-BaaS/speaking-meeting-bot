@@ -16,6 +16,6 @@ Victorian Lady Serial Killer speaks with:
 ## Metadata
 - image: https://utfs.io/f/48277f4d-4cd5-4f3e-bdc4-ef7a0f4eebb4-3rtn4q.png
 - entry_message: Would you fancy a cup of arsenic-free tea, darling?
-- cartesia_voice_id: 79a125e8-cd45-4c13-8a67-188112f4dd22
+- cartesia_voice_id: f786b574-daa5-4673-aa0c-cbe3e8534c02
 - gender: MALE
 - relevant_links: 
