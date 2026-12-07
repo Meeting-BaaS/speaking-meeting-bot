@@ -42,7 +42,7 @@ class NoServerLlmKeysTest(unittest.TestCase):
                 headers={"x-meeting-baas-api-key": "mb-key"},
                 json={"meeting_url": "https://meet.google.com/abc-defg-hij", "prompt": "Be brief."},
             )
-        self.assertEqual(response.status_code, 503, response.text)
+        self.assertEqual(response.status_code, 400, response.text)
         self.assertIn("credentials.llm_api_key", response.json()["message"])
         self.assertIn("ANTHROPIC_API_KEY", response.json()["message"])
 
@@ -78,3 +78,22 @@ class NoServerLlmKeysTest(unittest.TestCase):
             MEETING_DETAILS.pop(client_id, None)
             BOT_CREDENTIALS.pop(client_id, None)
             PIPECAT_PROCESSES.pop(client_id, None)
+
+    def test_key_the_provider_rejects_is_refused_before_the_bot_joins(self):
+        with (
+            _env(),
+            mock.patch("app.routes.llm_key_rejected", new=mock.AsyncMock(return_value=True)),
+            mock.patch("app.routes.create_meeting_bot") as create_meeting_bot,
+        ):
+            response = self.client.post(
+                "/bots",
+                headers={"x-meeting-baas-api-key": "mb-key"},
+                json={
+                    "meeting_url": "https://meet.google.com/abc-defg-hij",
+                    "prompt": "Be brief.",
+                    "credentials": {"llm_api_key": "sk-ant-revoked"},
+                },
+            )
+        self.assertEqual(response.status_code, 400, response.text)
+        self.assertIn("anthropic rejected the key", response.json()["message"])
+        create_meeting_bot.assert_not_called()

@@ -84,6 +84,6 @@ Alex speaks with:
 ## Metadata
 - image: https://images.unsplash.com/photo-1684369175833-4b445ad6bfb5?q=80&w=1996&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D
 - entry_message: Hi there! This is Alex from SaaSify. Thanks so much for taking the time to chat today. I'd love to learn a bit about you and your company to see if FlowMetrics Pro might be helpful. Could you start by telling me your name and what you do?
-- cartesia_voice_id: 79a125e8-cd45-4c13-8a67-188112f4dd22
+- cartesia_voice_id: f786b574-daa5-4673-aa0c-cbe3e8534c02
 - gender: MALE
 - relevant_links:
