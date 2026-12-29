@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 import requests
 from pydantic import BaseModel
+from utils.sidecar import TOKEN_PARAM, mark_stream_url
 
 # Base URL for the MeetingBaas API. Override to target a self-hosted
 # deployment (e.g. https://api.gmeetrecorder.com).
@@ -69,18 +70,26 @@ class CallbackConfig(BaseModel):
 
 
 def _redact_secrets(config: Dict[str, Any]) -> Dict[str, Any]:
-    """Shallow copy of a create-bot payload with the callback secret masked.
+    """Shallow copy of a create-bot payload with its secrets masked.
 
-    The payload is debug-logged; the webhook secret must never land in logs.
+    The payload is debug-logged; the webhook secret and the sidecar token on
+    the audio URLs must never land in logs.
     """
     if not isinstance(config, dict):
         return config
+    redacted = dict(config)
     cb = config.get("callback_config")
     if isinstance(cb, dict) and cb.get("secret"):
-        redacted = dict(config)
         redacted["callback_config"] = {**cb, "secret": "***"}
-        return redacted
-    return config
+    streaming = config.get("streaming_config")
+    if isinstance(streaming, dict):
+        redacted["streaming_config"] = {
+            key: value.split("?", 1)[0] + "?***"
+            if isinstance(value, str) and f"?{TOKEN_PARAM}=" in value
+            else value
+            for key, value in streaming.items()
+        }
+    return redacted
 
 
 def _parse_audio_frequency(freq: str) -> int:
@@ -170,6 +179,7 @@ def create_meeting_bot(
     webhook_url: Optional[str] = None,
     transcription_enabled: bool = True,
     transcription_provider: str = "gladia",
+    sidecar_token: Optional[str] = None,
 ):
     """
     Direct API call to MeetingBaas to create a bot
@@ -187,6 +197,8 @@ def create_meeting_bot(
         webhook_url: Optional webhook URL for callbacks
         transcription_enabled: Have MeetingBaas transcribe the recording afterwards
         transcription_provider: MeetingBaas speech-to-text provider for that transcript
+        sidecar_token: Marks the audio URL so a sidecar can collect this bot's
+            configuration (utils/sidecar.py)
 
     Returns:
         str: The bot ID if successful, None otherwise
@@ -197,6 +209,8 @@ def create_meeting_bot(
 
     # Create the WebSocket path for streaming
     websocket_with_path = f"{websocket_url}/ws/{bot_id}"
+    if sidecar_token:
+        websocket_with_path = mark_stream_url(websocket_with_path, sidecar_token)
 
     # Convert string frequency to int Hz
     audio_freq_hz = _parse_audio_frequency(streaming_audio_frequency)
