@@ -192,6 +192,10 @@ async def build_pipeline_runner(pipeline):
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
         check_dangling_tasks=True,
         observers=[latency_observer],
+        # A bot waits in the lobby, or sits in a quiet call, for as long as it takes:
+        # Pipecat's five-minute idle timeout would end the pipeline there and leave the
+        # bot mute once admitted. The call ending is what stops it.
+        cancel_on_idle_timeout=False,
     )
     # SIGTERM is what the API sends a child that outstayed its socket; handled,
     # it cancels the pipeline so the shutdown path below still runs (final

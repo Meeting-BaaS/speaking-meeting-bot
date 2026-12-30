@@ -14,6 +14,7 @@ import subprocess
 import time
 
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES, registry
+from utils.sidecar import HANDOFF_TOKENS
 from core.process import terminate_process_gracefully
 from core.router import router as message_router
 from meetingbaas_pipecat.utils.logger import logger
@@ -71,6 +72,7 @@ async def shutdown_bot(
     message_router.drop_pending_audio(client_id)
     MEETING_DETAILS.pop(client_id, None)
     BOT_CREDENTIALS.pop(client_id, None)
+    HANDOFF_TOKENS.forget(client_id)
     if LOCAL_DEV_MODE:
         release_ngrok_url(client_id)
         log_ngrok_status()

@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from app.customer_webhooks import webhooks as customer_webhooks
 from app.routes import router as app_router
 from app.websockets import websocket_router
+from utils import sidecar
 from meetingbaas_pipecat.utils.logger import configure_logger
 from utils.runtime import build_public_base_url, get_state_dir, parse_cors_origins
 from utils.provider_usage_report import replay_loop
@@ -43,6 +44,9 @@ async def api_key_middleware(request: Request, call_next):
     # the ready signal never arrived and every bot sat mute through the full
     # 60s ready-wait timeout before speaking its entry message.
     if request.url.path in ["/docs", "/openapi.json", "/redoc", "/health", "/ready", "/", "/webhook"]:
+        return await call_next(request)
+    # A sidecar collects its bot's configuration with the token on its audio URL instead.
+    if request.url.path.startswith(sidecar.CONFIG_PATH + "/"):
         return await call_next(request)
 
     api_key = request.headers.get("x-meeting-baas-api-key")
@@ -103,6 +107,14 @@ def create_app() -> FastAPI:
         from core.process import start_pipecat_warmup
 
         start_pipecat_warmup()
+
+    @app.on_event("startup")
+    async def _collect_sidecar_call() -> None:
+        # Sidecar container: wait for the recording bot to hand over its call.
+        if sidecar.sidecar_dir():
+            from app.sidecar_worker import collect_call
+
+            asyncio.get_running_loop().create_task(collect_call(sidecar.sidecar_dir()))
 
     @app.on_event("startup")
     async def _serve_rollout_admin() -> None:
