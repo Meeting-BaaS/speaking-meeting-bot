@@ -402,7 +402,8 @@ generic `LLM_MODEL`, then service default:
 - Anthropic: `ANTHROPIC_MODEL`, default `claude-opus-4-8`. Low-latency example:
   `claude-haiku-4-5`.
 - Z.ai: `ZAI_MODEL`, default `glm-5.2`; `ZAI_BASE_URL` defaults to
-  `https://api.z.ai/api/paas/v4/`.
+  `https://api.z.ai/api/paas/v4/`. Thinking is turned off for voice turns up to
+  GLM-5.2; GLM-5.3 and newer cannot turn it off and run at the lowest effort.
 
 ### OpenAPI Snapshots
 

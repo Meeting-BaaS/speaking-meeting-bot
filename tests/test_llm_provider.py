@@ -184,6 +184,61 @@ class LLMProviderRoutingTest(unittest.TestCase):
         )
         self.assertEqual(result, "claude-sonnet-5-5")
 
+    # The body that goes over the wire: extra_body is merged by the OpenAI SDK,
+    # so the settings alone do not prove what Z.ai receives.
+    GLM_SNIPPET = (
+        "import asyncio, json\n"
+        "import httpx\n"
+        "from openai import AsyncOpenAI\n"
+        "from pipecat.processors.aggregators.llm_context import LLMContext\n"
+        "from scripts import meetingbaas\n"
+        "bodies = []\n"
+        "def reply(request):\n"
+        "    bodies.append(json.loads(request.content))\n"
+        "    return httpx.Response(200, json={'id': 'x', 'object': 'chat.completion', "
+        "'created': 1, 'model': 'm', 'choices': [{'index': 0, 'finish_reason': 'stop', "
+        "'message': {'role': 'assistant', 'content': 'ok'}}]})\n"
+        "async def main():\n"
+        "    out = {}\n"
+        "    for model in json.loads(MODELS):\n"
+        "        llm = meetingbaas.build_llm_service("
+        "{'llm_provider': 'zai', 'llm_model': model})\n"
+        "        llm._client = AsyncOpenAI(api_key='k', base_url='https://zai.test', "
+        "http_client=httpx.AsyncClient(transport=httpx.MockTransport(reply)))\n"
+        "        ctx = LLMContext(messages=[{'role': 'user', 'content': 'hi'}])\n"
+        "        await llm.run_inference(ctx)\n"
+        "        b = bodies.pop()\n"
+        "        out[model] = [b.get('thinking'), b.get('reasoning_effort'), b['max_tokens']]\n"
+        "    print(json.dumps(out))\n"
+        "asyncio.run(main())\n"
+    )
+
+    def test_glm_requests_think_as_little_as_each_model_allows(self):
+        off = [{"type": "disabled"}, None, 1024]
+        low = [None, "low", 4096]
+        untouched = [None, None, 1024]
+        expected = {
+            "glm-5.2": off,
+            "glm-5.1": off,
+            "glm-5": off,
+            "glm-4.7": off,
+            "glm-4.7-flash": off,
+            "glm-4.6": off,
+            "GLM-5.2": off,
+            "glm-5.3": low,
+            "glm-5.3-flash": low,
+            "glm-5.4": low,
+            "glm-6": low,
+            "glm-4.5-air": untouched,
+            "glm-4-32b-0414-128k": untouched,
+            "some-other-model": untouched,
+        }
+        result = self.run_meetingbaas_snippet(
+            f"MODELS = {json.dumps(list(expected))!r}\n" + self.GLM_SNIPPET,
+            ZAI_API_KEY="test-key",
+        )
+        self.assertEqual(json.loads(result), expected)
+
     def test_voice_output_cap_reaches_each_openai_surface(self):
         # The Responses API only honours max_completion_tokens; the cap must
         # land on that field there and on max_tokens for Chat Completions.

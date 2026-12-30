@@ -93,6 +93,7 @@ from utils.llm_config import (
     DEFAULT_ZAI_BASE_URL,
     clean_string,
     resolve_anthropic_thinking,
+    resolve_glm_thinking,
     resolve_llm_model,
     resolve_llm_provider,
     resolve_openai_api_surface,
@@ -260,6 +261,16 @@ def build_llm_service(persona: dict | None, system_instruction: str | None = Non
             raise RuntimeError("ZAI_API_KEY is required when LLM_PROVIDER=zai")
 
         base_url = clean_string(os.getenv("ZAI_BASE_URL")) or DEFAULT_ZAI_BASE_URL
+        # Same goal as the Anthropic branch: no thinking before a spoken reply,
+        # or the least the model allows, with room for its thinking tokens.
+        max_tokens = _voice_max_tokens()
+        extra: dict = {}
+        thinking_mode = resolve_glm_thinking(model)
+        if thinking_mode == "disabled":
+            extra = {"extra_body": {"thinking": {"type": "disabled"}}}
+        elif thinking_mode == "low_effort":
+            extra = {"extra_body": {"reasoning_effort": "low"}}
+            max_tokens = max(max_tokens, 4096)
         llm = OpenAILLMService(
             api_key=api_key,
             run_in_parallel=False,
@@ -267,7 +278,8 @@ def build_llm_service(persona: dict | None, system_instruction: str | None = Non
             settings=OpenAILLMService.Settings(
                 model=model,
                 system_instruction=system_instruction,
-                max_tokens=_voice_max_tokens(),
+                max_tokens=max_tokens,
+                extra=extra,
             ),
         )
     else:
