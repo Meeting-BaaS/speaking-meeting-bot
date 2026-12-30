@@ -35,6 +35,9 @@ _ANTHROPIC_MODEL_RE = re.compile(
     r"(?:-(?P<major>\d{1,2})(?!\d)(?:[-.](?P<minor>\d{1,2})(?!\d))?)?"
 )
 
+# Generation of a Z.ai model id: glm-5.2, glm-5, glm-4.7-flash.
+_GLM_MODEL_RE = re.compile(r"glm-(?P<major>\d{1,2})(?!\d)(?:\.(?P<minor>\d{1,2})(?!\d))?")
+
 PROVIDER_KEY_ENVS = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
@@ -169,6 +172,29 @@ def resolve_anthropic_thinking(model: str) -> str:
     if version == (5, 5):
         return {"haiku": "disabled", "sonnet": "between_tools", "opus": "adaptive"}[family]
     return "adaptive"
+
+
+def resolve_glm_thinking(model: str) -> str:
+    """The fastest thinking setting the Z.ai model accepts for a voice turn.
+
+    Returns ``disabled``, ``low_effort`` or ``omit`` (send nothing). Z.ai thinks
+    by default, at effort ``max``, and the thinking tokens delay the first word
+    and count against max_tokens. Rules as of 2026-12:
+
+    - Before 4.6, and any id the parser does not recognise: ``omit``, because
+      the parameter is only documented from 4.6 on.
+    - 4.6 up to 5.2: ``disabled`` is accepted.
+    - 5.3 and newer: thinking cannot be turned off, only made shorter.
+
+    https://docs.z.ai/guides/capabilities/thinking-mode
+    """
+    match = _GLM_MODEL_RE.search(model.lower())
+    if not match:
+        return "omit"
+    version = (int(match.group("major")), int(match.group("minor") or 0))
+    if version < (4, 6):
+        return "omit"
+    return "disabled" if version < (5, 3) else "low_effort"
 
 
 def resolve_openai_api_surface() -> str:
