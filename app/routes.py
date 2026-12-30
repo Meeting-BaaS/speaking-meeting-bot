@@ -90,6 +90,7 @@ from app.peer_forwarding import (
 )
 from core.drain import is_draining
 from utils.pod_routing import with_pod_prefix
+from utils import sidecar
 
 router = APIRouter()
 
@@ -615,6 +616,11 @@ async def join_meeting(request: BotRequest, client_request: Request):
         client_request, configured_base_url=os.getenv("BASE_URL")
     )
     webhook_url = f"{with_pod_prefix(public_base_url)}/webhook"
+    # Sidecar pool: the pipeline runs in the recording bot's pod, which collects
+    # this bot's configuration with the token on its audio URL.
+    sidecar_token = (
+        sidecar.HANDOFF_TOKENS.mint(bot_client_id) if sidecar.pool_enabled() else None
+    )
     try:
         meetingbaas_bot_id = create_meeting_bot(
             meeting_url=request.meeting_url,
@@ -629,12 +635,14 @@ async def join_meeting(request: BotRequest, client_request: Request):
             webhook_url=webhook_url,
             transcription_enabled=request.transcription_enabled,
             transcription_provider=request.transcription_provider,
+            sidecar_token=sidecar_token,
         )
     except MeetingBaasError as e:
         # Surface the upstream rejection (409 bot-already-exists, 401 bad key, …)
         # instead of a generic 500 the caller can't act on.
         MEETING_DETAILS.pop(bot_client_id, None)
         BOT_CREDENTIALS.pop(bot_client_id, None)
+        sidecar.HANDOFF_TOKENS.forget(bot_client_id)
         return JSONResponse(
             content={
                 "message": f"MeetingBaas API rejected the bot: {e.message}",
@@ -657,22 +665,26 @@ async def join_meeting(request: BotRequest, client_request: Request):
 
         # Start the Pipecat process as a subprocess
         # The Pipecat process should connect to our LOCAL WebSocket server, not the external one
-        pipecat_websocket_url = get_internal_pipecat_ws_url(bot_client_id)
-        process = start_pipecat_process(
-            client_id=bot_client_id,
-            websocket_url=pipecat_websocket_url,  # Use internal URL, not external
-            meeting_url=request.meeting_url,
-            persona_data=resolved_persona_data,
-            streaming_audio_frequency=streaming_audio_frequency,
-            enable_tools=request.enable_tools,
-            api_key=api_key,
-            meetingbaas_bot_id=meetingbaas_bot_id,
-            mcp_runtime_headers=mcp_runtime_headers,
-            credentials=credentials or None,
-        )
+        # Not in the sidecar pool: the bot's pod runs it. Should the bot land on a
+        # pod without the sidecar it dials this server, which then starts the
+        # pipeline from the audio socket (app/websockets.py).
+        if sidecar_token is None:
+            pipecat_websocket_url = get_internal_pipecat_ws_url(bot_client_id)
+            process = start_pipecat_process(
+                client_id=bot_client_id,
+                websocket_url=pipecat_websocket_url,  # Use internal URL, not external
+                meeting_url=request.meeting_url,
+                persona_data=resolved_persona_data,
+                streaming_audio_frequency=streaming_audio_frequency,
+                enable_tools=request.enable_tools,
+                api_key=api_key,
+                meetingbaas_bot_id=meetingbaas_bot_id,
+                mcp_runtime_headers=mcp_runtime_headers,
+                credentials=credentials or None,
+            )
 
-        # Store the process for later termination
-        PIPECAT_PROCESSES[bot_client_id] = process
+            # Store the process for later termination
+            PIPECAT_PROCESSES[bot_client_id] = process
 
         # Poll the bot's lifecycle status until it is actually in the call and
         # write the ready signal then. Complements the roster heuristic in
@@ -690,6 +702,7 @@ async def join_meeting(request: BotRequest, client_request: Request):
         if bot_client_id in MEETING_DETAILS:
             MEETING_DETAILS.pop(bot_client_id)
         BOT_CREDENTIALS.pop(bot_client_id, None)
+        sidecar.HANDOFF_TOKENS.forget(bot_client_id)
 
         return JSONResponse(
             content={
@@ -920,6 +933,32 @@ _TERMINAL_STATUSES = {
     "bot_removed",
     "removed_from_meeting",
 }
+
+
+@router.get(sidecar.CONFIG_PATH + "/{client_id}", include_in_schema=False)
+async def get_sidecar_config(client_id: str, client_request: Request):
+    """Hand a bot's call configuration to the sidecar in its pod.
+
+    Authorized by the short-lived token on the bot's audio URL, not an API key.
+    The answer carries the caller's provider keys, so nothing here is logged.
+    """
+    scheme, _, token = client_request.headers.get("authorization", "").partition(" ")
+    details = MEETING_DETAILS.get(client_id)
+    if (
+        scheme.lower() != "bearer"
+        or details is None
+        or not sidecar.HANDOFF_TOKENS.redeem(client_id, token.strip())
+    ):
+        # One answer for every refusal: no hint whether the bot exists.
+        return JSONResponse(
+            content={"message": "No configuration to collect", "status": "error"},
+            status_code=404,
+        )
+    logger.info(f"Sidecar collected the configuration of bot {client_id}")
+    return JSONResponse(
+        content=sidecar.build_config(client_id, details, BOT_CREDENTIALS.get(client_id)),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 async def _poll_bot_admission(

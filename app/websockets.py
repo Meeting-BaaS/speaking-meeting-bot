@@ -15,6 +15,7 @@ from utils.floor import floor_key, write_floor
 from utils.ngrok import LOCAL_DEV_MODE, log_ngrok_status, release_ngrok_url
 from utils.speakers import write_speakers
 from utils.runtime import get_internal_pipecat_ws_url, get_state_dir
+from utils.sidecar import LOCAL_WS_PATH
 
 websocket_router = APIRouter()
 
@@ -300,6 +301,23 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
         if LOCAL_DEV_MODE:
             release_ngrok_url(client_id)
             log_ngrok_status()
+
+
+@websocket_router.websocket(LOCAL_WS_PATH)
+async def sidecar_websocket(websocket: WebSocket):
+    """Audio socket of a sidecar container: the one bot of this pod.
+
+    The recording bot dials it on localhost without knowing our client id, and
+    may do so before its configuration has been collected.
+    """
+    from app.sidecar_worker import wait_for_call
+
+    client_id = await wait_for_call()
+    if client_id is None:
+        await websocket.accept()
+        await websocket.close(code=1013, reason="No speaking call in this pod yet")
+        return
+    await websocket_endpoint(websocket, client_id)
 
 
 @websocket_router.websocket("/pipecat/{client_id}")
