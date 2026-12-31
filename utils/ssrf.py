@@ -14,9 +14,12 @@ here.
 from __future__ import annotations
 
 import socket
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 from typing import Any
 from urllib.parse import urlparse
+
+# Well-known NAT64 prefix (RFC 6052): the low 32 bits are an IPv4 address.
+_NAT64_PREFIX = ip_network("64:ff9b::/96")
 
 
 class PinnedResolver:
@@ -57,8 +60,19 @@ def is_private_ip(value: str) -> bool:
     that pass hostnames must handle that.
     """
     parsed = ip_address(value)
+    # An IPv6 address that embeds an IPv4 one (::ffff:a.b.c.d, NAT64
+    # 64:ff9b::/96) reaches that IPv4 address: judge the embedded one.
+    mapped = getattr(parsed, "ipv4_mapped", None)
+    if mapped is None and getattr(parsed, "version", 4) == 6:
+        if parsed in _NAT64_PREFIX:
+            mapped = ip_address(int(parsed) & 0xFFFFFFFF)
+    if mapped is not None:
+        parsed = mapped
     return (
-        parsed.is_private
+        # Not globally routable: also covers 100.64.0.0/10 (shared address
+        # space), which is_private misses.
+        not parsed.is_global
+        or parsed.is_private
         or parsed.is_loopback
         or parsed.is_link_local
         or parsed.is_multicast
