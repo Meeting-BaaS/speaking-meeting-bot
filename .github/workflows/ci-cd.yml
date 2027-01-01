@@ -176,6 +176,7 @@ jobs:
       # variable; defaults to v2 when unset).
       DEPLOYMENT_REF: ${{ vars.DEPLOYMENT_REF }}
       DEPLOYMENT_DIR: .ci/deployment
+      KUBECONFIG: ${{ github.workspace }}/.ci/deployment/kubeconfig.yaml
 
     steps:
       - name: Checkout repository
