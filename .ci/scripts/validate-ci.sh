@@ -15,6 +15,14 @@ for script in .ci/scripts/*.sh .ci/scripts/git/*.sh .githooks/*; do
   bash -n "$script"
 done
 
+echo "[INFO] Checking that workflows name each secret literally..."
+# A computed index (secrets[format(...)] or secrets[expr]) makes GitHub hand
+# the job every secret the workflow can see.
+if grep -nE 'secrets\[' .github/workflows/*.yml; then
+  echo "[ERROR] Use literal secrets.NAME references, not a computed secrets[...] index" >&2
+  exit 1
+fi
+
 echo "[INFO] Testing preprod push context..."
 preprod_context="$(GITHUB_EVENT_NAME=push GITHUB_REF_NAME=preprod GITHUB_REF_TYPE=branch .ci/scripts/resolve-pipeline-context.sh)"
 printf '%s\n' "$preprod_context" | grep -Fqx 'environment=preprod'

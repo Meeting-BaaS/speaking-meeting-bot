@@ -110,6 +110,7 @@ from utils.speech_activity import SpeechActivityTracker
 from utils.system_prompt import build_system_prompt
 from utils.turn_taking import resolve_turn_taking
 from utils.usage_meter import UsageLedger, UsageMeter, usage_dir
+from utils.url import weather_lookup_url
 from utils.meeting_memory import MeetingMemory
 from utils.wake_phrases import keyterms_for, matches_wake_phrase, wake_phrases_for
 
@@ -715,14 +716,12 @@ async def get_weather(params: FunctionCallParams):
     arguments = params.arguments
     location = arguments["location"]
     format = arguments["format"]  # Default to Celsius if not specified
-    unit = (
-        "m" if format == "celsius" else "u"
-    )  # "m" for metric, "u" for imperial in wttr.in
+    url = weather_lookup_url(str(location), metric=format == "celsius")
 
-    url = f"https://wttr.in/{location}?format=%t+%C&{unit}"
-
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url) as response:
+    timeout = aiohttp.ClientTimeout(total=10)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        # wttr.in answers directly; a redirect is not followed elsewhere.
+        async with session.get(url, allow_redirects=False) as response:
             if response.status == 200:
                 weather_data = await response.text()
                 await params.result_callback(

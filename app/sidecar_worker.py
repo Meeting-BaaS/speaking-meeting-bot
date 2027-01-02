@@ -43,7 +43,10 @@ async def _fetch(url: str, token: str) -> Optional[dict]:
         for attempt in range(1, FETCH_ATTEMPTS + 1):
             try:
                 async with session.get(
-                    url, headers={"Authorization": f"Bearer {token}"}
+                    url,
+                    headers={"Authorization": f"Bearer {token}"},
+                    # The handoff token must only reach the checked server.
+                    allow_redirects=False,
                 ) as response:
                     if response.status == 200:
                         return await response.json()

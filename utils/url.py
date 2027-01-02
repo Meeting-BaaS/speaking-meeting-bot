@@ -33,3 +33,16 @@ def convert_ws_to_http_url(url: str) -> str:
     elif url.startswith("wss://"):
         return "https://" + url[6:]
     return url
+
+
+def weather_lookup_url(location: str, metric: bool) -> str:
+    """The wttr.in URL for ``location``, encoded as a single path segment.
+
+    The location comes from the LLM, which repeats what meeting participants
+    say: encoding keeps ``/``, ``?``, ``#``, ``@`` or ``..`` in it from
+    changing the path or query of the request.
+    """
+    from urllib.parse import quote
+
+    unit = "m" if metric else "u"
+    return f"https://wttr.in/{quote(location.strip(), safe='')}?format=%t+%C&{unit}"
