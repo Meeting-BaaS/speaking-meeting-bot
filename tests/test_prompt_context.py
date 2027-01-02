@@ -88,8 +88,9 @@ class PromptContextTest(unittest.TestCase):
                 return None
 
         class FakeSession:
-            def __init__(self, timeout):
+            def __init__(self, timeout, connector=None):
                 self.timeout = timeout
+                self.connector = connector
 
             async def __aenter__(self):
                 return self
