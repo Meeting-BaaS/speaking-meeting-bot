@@ -176,6 +176,7 @@ jobs:
       # variable; defaults to v2 when unset).
       DEPLOYMENT_REF: ${{ vars.DEPLOYMENT_REF }}
       DEPLOYMENT_DIR: .ci/deployment
+      KUBECONFIG: ${{ github.workspace }}/.ci/deployment/kubeconfig.yaml
 
     steps:
       - name: Checkout repository
@@ -223,8 +224,19 @@ jobs:
       - name: Set up kubectl
         uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
 
-      - name: Secure kubeconfig
-        run: chmod 600 .ci/deployment/kubeconfig.yaml
+      # The cluster login comes from the KUBECONFIG_PREPROD / KUBECONFIG_PROD secrets, never from
+      # the deployment repo: github-deployer service account, services namespace only.
+      - name: Write kubeconfig
+        env:
+          KUBECONFIG_DATA: ${{ secrets[format('KUBECONFIG_{0}', needs.prepare.outputs.environment)] }}
+        run: |
+          if [[ -z "$KUBECONFIG_DATA" ]]; then
+            echo "[ERROR] No KUBECONFIG secret for $ENVIRON" >&2
+            exit 1
+          fi
+          umask 077
+          rm -f "$KUBECONFIG"
+          printf '%s' "$KUBECONFIG_DATA" > "$KUBECONFIG"
 
       - name: Deploy
         run: |
