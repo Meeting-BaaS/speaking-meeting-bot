@@ -115,12 +115,20 @@ def build_pinned_connector(
     url: str,
     resolved_ips: list[str] | None,
 ) -> Any | None:
-    """Build an aiohttp TCPConnector pinned to pre-validated IPs, or None."""
-    if not resolved_ips or not hasattr(aiohttp_module, "TCPConnector"):
+    """Build an aiohttp TCPConnector pinned to pre-validated IPs.
+
+    Returns None only when there is nothing to pin (``resolved_ips`` is None
+    or empty, i.e. private URLs are explicitly allowed). When addresses were
+    validated, failing to pin them raises instead of falling back to an
+    unpinned connection, which would re-resolve DNS at connect time.
+    """
+    if not resolved_ips:
         return None
+    if not hasattr(aiohttp_module, "TCPConnector"):
+        raise RuntimeError("aiohttp TCPConnector unavailable: cannot pin validated addresses")
     parsed = urlparse(url)
     if not parsed.hostname:
-        return None
+        raise ValueError(f"URL has no hostname to pin: {url}")
     return aiohttp_module.TCPConnector(
         resolver=PinnedResolver({parsed.hostname: resolved_ips}),
         ttl_dns_cache=0,

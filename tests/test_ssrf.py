@@ -80,3 +80,14 @@ def test_pinned_resolver_matches_case_insensitively_and_rejects_other_hosts() ->
     assert resolved[0]["host"] == "93.184.216.34"
     with pytest.raises(OSError):
         asyncio.run(resolver.resolve("other.example.com", 443))
+
+
+def test_pinned_connector_refuses_to_fall_back_unpinned() -> None:
+    from utils.ssrf import build_pinned_connector
+
+    class NoConnector:
+        pass
+
+    assert build_pinned_connector(NoConnector, "https://example.com/", None) is None
+    with pytest.raises(RuntimeError):
+        build_pinned_connector(NoConnector, "https://example.com/", ["93.184.216.34"])

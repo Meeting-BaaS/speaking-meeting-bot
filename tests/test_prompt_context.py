@@ -110,6 +110,7 @@ class PromptContextTest(unittest.TestCase):
         fake_aiohttp = SimpleNamespace(
             ClientSession=FakeSession,
             ClientTimeout=lambda total: {"total": total},
+            TCPConnector=lambda **kwargs: SimpleNamespace(**kwargs),
         )
         async def fake_validate_fetch_url(url):
             return ["93.184.216.34"]
