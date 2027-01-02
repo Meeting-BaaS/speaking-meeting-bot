@@ -3,6 +3,7 @@ bot this one does not host. Only active with several replicas; a request that
 already carries the forwarded header is never forwarded again."""
 
 import asyncio
+from urllib.parse import quote
 
 import aiohttp
 from fastapi import Request
@@ -133,7 +134,10 @@ async def forward_bot_request(
     try:
         async with aiohttp.ClientSession(timeout=FORWARD_TIMEOUT) as session:
             async with session.post(
-                f"{base}/bots", data=body, headers=_headers(request)
+                f"{base}/bots",
+                data=body,
+                headers=_headers(request),
+                allow_redirects=False,
             ) as resp:
                 if resp.status == 503:
                     logger.warning(
@@ -176,6 +180,21 @@ async def forward_leave_request(
     return await forward_scoped_request("DELETE", f"/bots/{bot_id}", body, request)
 
 
+def peer_path(path: str) -> str | None:
+    """``path`` with each segment percent-encoded, or None if it cannot be forwarded.
+
+    Bot ids come from the caller's URL: a ``..`` segment would be resolved
+    away by the client and reach another route on the peer, and a decoded
+    ``?`` or ``#`` would start a query or fragment. Neither is a bot id.
+    """
+    if not path.startswith("/"):
+        return None
+    segments = path.split("/")[1:]
+    if any(segment in ("", ".", "..") for segment in segments):
+        return None
+    return "/" + "/".join(quote(segment, safe="") for segment in segments)
+
+
 async def forward_scoped_request(
     method: str, path: str, body: bytes | None, request: Request
 ) -> Response | None:
@@ -189,6 +208,9 @@ async def forward_scoped_request(
     """
     if not _enabled(request):
         return None
+    safe_path = peer_path(path)
+    if safe_path is None:
+        return None
     unsure: list[int] = []
     try:
         async with aiohttp.ClientSession(timeout=FORWARD_TIMEOUT) as session:
@@ -198,7 +220,13 @@ async def forward_scoped_request(
                     continue
                 try:
                     async with session.request(
-                        method, f"{base}{path}", data=body, headers=_headers(request)
+                        method,
+                        f"{base}{safe_path}",
+                        data=body,
+                        headers=_headers(request),
+                        # The caller's API key travels with the request; a
+                        # peer never redirects, so a 3xx is an answer, not a hop.
+                        allow_redirects=False,
                     ) as resp:
                         if resp.status == 404:
                             continue

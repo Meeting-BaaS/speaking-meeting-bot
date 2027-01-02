@@ -149,7 +149,9 @@ jobs:
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build and push image
-        run: .ci/scripts/build-and-push.sh --service "${{ matrix.service }}" --image-tag "$IMAGE_TAG"
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: .ci/scripts/build-and-push.sh --service "$SERVICE" --image-tag "$IMAGE_TAG"
 
   deploy:
     name: Deploy to ${{ needs.prepare.outputs.environment }}
@@ -226,10 +228,20 @@ jobs:
 
       # The cluster login comes from the KUBECONFIG_PREPROD / KUBECONFIG_PROD secrets, never from
       # the deployment repo: github-deployer service account, services namespace only.
+      # Each secret is named literally (a computed index into the secrets context hands the
+      # runner every secret) and only the one for this job's environment is
+      # non-empty; anything else fails closed.
       - name: Write kubeconfig
         env:
-          KUBECONFIG_DATA: ${{ secrets[format('KUBECONFIG_{0}', needs.prepare.outputs.environment)] }}
+          KUBECONFIG_PROD_DATA: ${{ needs.prepare.outputs.environment == 'prod' && secrets.KUBECONFIG_PROD || '' }}
+          KUBECONFIG_PREPROD_DATA: ${{ needs.prepare.outputs.environment == 'preprod' && secrets.KUBECONFIG_PREPROD || '' }}
         run: |
+          case "$ENVIRON" in
+            prod) KUBECONFIG_DATA="$KUBECONFIG_PROD_DATA" ;;
+            preprod) KUBECONFIG_DATA="$KUBECONFIG_PREPROD_DATA" ;;
+            *) echo "[ERROR] Unknown deploy environment: $ENVIRON" >&2; exit 1 ;;
+          esac
+          unset KUBECONFIG_PROD_DATA KUBECONFIG_PREPROD_DATA
           if [[ -z "$KUBECONFIG_DATA" ]]; then
             echo "[ERROR] No KUBECONFIG secret for $ENVIRON" >&2
             exit 1
