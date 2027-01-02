@@ -29,6 +29,12 @@ _NON_GLOBAL_V6_TRANSITION_PREFIXES = (
     ip_network("64:ff9b:1::/48"),  # Local-use NAT64 (RFC 8215)
     ip_network("2002::/16"),  # 6to4 (RFC 3056 / RFC 7526)
     ip_network("2001::/32"),  # Teredo (RFC 4380)
+    ip_network("fec0::/10"),  # Site-local (RFC 3879, deprecated)
+)
+
+# IPv4 ranges that some Python versions still report as global.
+_NON_GLOBAL_V4_PREFIXES = (
+    ip_network("192.88.99.0/24"),  # 6to4 relay anycast (RFC 7526, deprecated)
 )
 
 
@@ -37,7 +43,8 @@ class PinnedResolver:
 
     def __init__(self, addresses_by_host: dict[str, list[str]]) -> None:
         self._addresses_by_host = {
-            host.lower(): list(addresses) for host, addresses in addresses_by_host.items()
+            host.lower(): list(addresses)
+            for host, addresses in addresses_by_host.items()
         }
 
     async def resolve(
@@ -86,6 +93,10 @@ def is_private_ip(value: str) -> bool:
             return True
     if mapped is not None:
         parsed = mapped
+    if parsed.version == 4 and any(
+        parsed in prefix for prefix in _NON_GLOBAL_V4_PREFIXES
+    ):
+        return True
     return (
         # Not globally routable: also covers 100.64.0.0/10 (shared address
         # space), which is_private misses.

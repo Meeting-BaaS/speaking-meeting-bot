@@ -43,6 +43,9 @@ from utils.ssrf import PinnedResolver, is_private_ip
         "64:ff9b:1::8.8.8.8",  # local-use NAT64 (64:ff9b:1::/48)
         "2002:7f00:0001::",  # 6to4 (2002::/16)
         "2001:0000:4136:e378:8000:63bf:3fff:fdd2",  # Teredo (2001::/32)
+        "fec0::1",  # site-local (fec0::/10, deprecated)
+        "192.88.99.1",  # 6to4 relay anycast (192.88.99.0/24)
+        "::ffff:192.88.99.1",
         "fe80::1%eth0",  # zone-qualified link-local
         "::ffff:8.8.8.8%eth0",  # zone-qualified IPv4-mapped
         "64:ff9b::8.8.8.8%eth0",  # zone-qualified NAT64
