@@ -21,12 +21,24 @@ from urllib.parse import urlparse
 # Well-known NAT64 prefix (RFC 6052): the low 32 bits are an IPv4 address.
 _NAT64_PREFIX = ip_network("64:ff9b::/96")
 
+# Deprecated or tunneling IPv6 prefixes that embed or translate IPv4 addresses
+# and must never be treated as globally routable across Python versions.
+_NON_GLOBAL_V6_TRANSITION_PREFIXES = (
+    ip_network("::/96"),  # IPv4-compatible (RFC 4291, deprecated)
+    ip_network("::ffff:0:0:0/96"),  # IPv4-translated (RFC 2765)
+    ip_network("64:ff9b:1::/48"),  # Local-use NAT64 (RFC 8215)
+    ip_network("2002::/16"),  # 6to4 (RFC 3056 / RFC 7526)
+    ip_network("2001::/32"),  # Teredo (RFC 4380)
+)
+
 
 class PinnedResolver:
     """aiohttp resolver that only returns pre-validated addresses for one host."""
 
     def __init__(self, addresses_by_host: dict[str, list[str]]) -> None:
-        self._addresses_by_host = addresses_by_host
+        self._addresses_by_host = {
+            host.lower(): list(addresses) for host, addresses in addresses_by_host.items()
+        }
 
     async def resolve(
         self,
@@ -34,7 +46,7 @@ class PinnedResolver:
         port: int = 0,
         family: int = socket.AF_INET,  # noqa: ARG002 — aiohttp resolver interface
     ) -> list[dict[str, Any]]:
-        addresses = self._addresses_by_host.get(host)
+        addresses = self._addresses_by_host.get(host.lower())
         if not addresses:
             raise OSError(f"Host {host} was not pre-validated")
         return [
@@ -60,12 +72,18 @@ def is_private_ip(value: str) -> bool:
     that pass hostnames must handle that.
     """
     parsed = ip_address(value)
-    # An IPv6 address that embeds an IPv4 one (::ffff:a.b.c.d, NAT64
+    # Any IPv6 address carrying a scope/zone ID (e.g. fe80::1%eth0 or
+    # ::ffff:8.8.8.8%eth0) is bound to a local interface, not globally routable.
+    if getattr(parsed, "scope_id", None) is not None:
+        return True
+    # An IPv6 address that embeds an IPv4 one (::ffff:a.b.c.d, well-known NAT64
     # 64:ff9b::/96) reaches that IPv4 address: judge the embedded one.
     mapped = getattr(parsed, "ipv4_mapped", None)
     if mapped is None and getattr(parsed, "version", 4) == 6:
         if parsed in _NAT64_PREFIX:
             mapped = ip_address(int(parsed) & 0xFFFFFFFF)
+        elif any(parsed in prefix for prefix in _NON_GLOBAL_V6_TRANSITION_PREFIXES):
+            return True
     if mapped is not None:
         parsed = mapped
     return (
